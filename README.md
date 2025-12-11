@@ -29,7 +29,7 @@ GLM-TTS is a high-quality text-to-speech (TTS) synthesis system based on large l
 - **RL-enhanced Emotion Control**: Achieve more natural emotional expression and prosody control through multi-reward reinforcement learning framework
 - **Streaming Inference**: Support real-time streaming audio generation, suitable for interactive applications
 - **High-quality Synthesis**: Generate natural and expressive speech with quality comparable to commercial systems
-- **Multi-language Support**: Primarily supports Chinese, while also supporting English mixed text
+- **Multi-language Support**: Primarily supports Chinese/English; experimental Japanese frontend added (pyopenjtalk-based G2P, model retraining recommended)
 - **Phoneme-level Modeling**: Support phoneme-level text-to-speech conversion
 - **Flexible Inference Methods**: Support multiple sampling strategies and inference modes
 
@@ -44,8 +44,8 @@ Ensure you use Python 3.10 - Python 3.12 versions.
 git clone https://github.com/zai-org/GLM-TTS.git
 cd GLM-TTS
 
-# Install dependencies
-pip install -r requirements.txt
+# Install dependencies (uv recommended)
+uv pip install -r requirements.txt
 
 # Install reinforcement learning related dependencies (optional)
 cd grpo/modules
@@ -81,6 +81,7 @@ python glmtts_inference.py \
     --exp_name=_test \
     --use_cache \
     # --phoneme # Add this flag to enable phoneme capabilities.
+    # --lang ja --use_phoneme # Use Japanese frontend (pyopenjtalk). Requires JA-capable weights for good quality.
 ```
 
 #### Shell Script Inference
@@ -105,6 +106,13 @@ GLM-TTS adopts a two-stage design: in the first stage, a large language model (L
 <div align="center">
   <img src="assets/images/architecture.png" width="50%" alt="GLM-TTS Architecture" title="GLM-TTS Architecture">
 </div>
+
+### Japanese Text Pipeline (Experimental)
+
+- **Frontend**: pyopenjtalk + unidic + num2words(jp) for normalization/G2P (`--lang ja --use_phoneme`).
+- **Status**: Text->phoneme変換は動作済み。高品質な日本語音声には日本語音声データでの SFT/LoRA など追加学習が必要です。
+- **Install**: `uv pip install -r requirements.txt`（unidic ダウンロードで数百 MB かかります）。
+- **Command example**: `python glmtts_inference.py --lang ja --use_phoneme --data your_ja_jsonl`.
 
 ### Fine-grained Pronunciation Control (Phoneme-in)
 
