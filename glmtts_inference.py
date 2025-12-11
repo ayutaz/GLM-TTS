@@ -78,7 +78,7 @@ def _assert_shape_and_get_len(token):
     token_len = torch.tensor([token.shape[1]], dtype=torch.int32).to(token.device)
     return token_len
 
-def load_frontends(speech_tokenizer, sample_rate=24000, use_phoneme=False, frontend_dir="./frontend"):
+def load_frontends(speech_tokenizer, sample_rate=24000, use_phoneme=False, lang="auto", frontend_dir="./frontend"):
     if sample_rate == 32000:
         feat_extractor = partial(mel_spectrogram, sampling_rate=sample_rate, hop_size=640, n_fft=2560, num_mels=80, win_size=2560, fmin=0, fmax=8000, center=False)
         print("Configured for 32kHz frontend.")
@@ -102,7 +102,7 @@ def load_frontends(speech_tokenizer, sample_rate=24000, use_phoneme=False, front
         os.path.join(frontend_dir, "spk2info.pt"),
         DEVICE,
     )
-    text_frontend = TextFrontEnd(use_phoneme)
+    text_frontend = TextFrontEnd(use_phoneme, lang=lang)
     return frontend, text_frontend
 
 
@@ -380,7 +380,7 @@ def jsonl_generate(
                 # Optional: raise e # Uncomment to stop on first error
 
 
-def load_models(use_phoneme=False, sample_rate=24000):
+def load_models(use_phoneme=False, sample_rate=24000, lang="auto"):
     # Load Speech Tokenizer
     _model, _feature_extractor = yaml_util.load_speech_tokenizer(
         "ckpt/speech_tokenizer"
@@ -388,7 +388,7 @@ def load_models(use_phoneme=False, sample_rate=24000):
     speech_tokenizer = SpeechTokenizer(_model, _feature_extractor)
 
     # Load Frontends
-    frontend, text_frontend = load_frontends(speech_tokenizer, sample_rate=sample_rate, use_phoneme=use_phoneme)
+    frontend, text_frontend = load_frontends(speech_tokenizer, sample_rate=sample_rate, use_phoneme=use_phoneme, lang=lang)
 
     llama_path = "ckpt/llm"
 
@@ -422,13 +422,15 @@ if __name__ == "__main__":
     parser.add_argument("--use_cache", action="store_true", default=True)
     parser.add_argument("--use_phoneme", action="store_true", default=False)
     parser.add_argument("--sample_rate", type=int, default=24000)
+    parser.add_argument("--lang", type=str, default="auto", choices=["auto", "zh", "ja", "en"], help="Text frontend language preference")
 
     args = parser.parse_args()
 
     # Load Models
     frontend, text_frontend, speech_tokenizer, llm, flow = load_models(
         use_phoneme=args.use_phoneme,
-        sample_rate=args.sample_rate
+        sample_rate=args.sample_rate,
+        lang=args.lang,
     )
 
     # Create Output Directory

@@ -31,12 +31,12 @@ MODEL_CACHE = {
     "components": None
 }
 
-def get_models(use_phoneme=False, sample_rate=24000):
+def get_models(use_phoneme=False, sample_rate=24000, lang="auto"):
     """
     Lazy loader for models. Reloads if sample_rate changes.
     """
     # Check if loaded and if sample_rate matches
-    if MODEL_CACHE["loaded"] and MODEL_CACHE["sample_rate"] == sample_rate:
+    if MODEL_CACHE["loaded"] and MODEL_CACHE["sample_rate"] == sample_rate and MODEL_CACHE.get("lang", "auto") == lang:
         return MODEL_CACHE["components"]
     
     logging.info(f"Loading models with sample_rate={sample_rate}...")
@@ -50,17 +50,19 @@ def get_models(use_phoneme=False, sample_rate=24000):
 
     # Load models using the function from glmtts_inference.py
     frontend, text_frontend, speech_tokenizer, llm, flow = load_models(
-        use_phoneme=use_phoneme, 
-        sample_rate=sample_rate
+        use_phoneme=use_phoneme,
+        sample_rate=sample_rate,
+        lang=lang,
     )
     
     MODEL_CACHE["components"] = (frontend, text_frontend, speech_tokenizer, llm, flow)
     MODEL_CACHE["sample_rate"] = sample_rate
+    MODEL_CACHE["lang"] = lang
     MODEL_CACHE["loaded"] = True
     logging.info("Models loaded successfully.")
     return MODEL_CACHE["components"]
 
-def run_inference(prompt_text, prompt_audio_path, input_text, seed, sample_rate, use_cache=True):
+def run_inference(prompt_text, prompt_audio_path, input_text, seed, sample_rate, lang, use_cache=True):
     """
     Main inference handler for Gradio.
     """
@@ -73,7 +75,7 @@ def run_inference(prompt_text, prompt_audio_path, input_text, seed, sample_rate,
 
     try:
         # 1. Load Models (Pass sample_rate)
-        frontend, text_frontend, _, llm, flow = get_models(use_phoneme=True, sample_rate=sample_rate)
+        frontend, text_frontend, _, llm, flow = get_models(use_phoneme=True, sample_rate=sample_rate, lang=lang)
 
         # 2. Pre-process Prompt (Text Normalization)
         norm_prompt_text = text_frontend.text_normalize(prompt_text) + ' '
@@ -193,6 +195,12 @@ with gr.Blocks(title="GLMTTS Inference", theme=gr.themes.Soft()) as app:
                     label="Sample Rate (Hz)",
                     info="Choose 32000 for higher quality if model supports it."
                 )
+                lang = gr.Dropdown(
+                    choices=["auto", "zh", "ja", "en"],
+                    value="auto",
+                    label="Language",
+                    info="Select JA to force Japanese pyopenjtalk frontend"
+                )
                 seed = gr.Number(label="Seed", value=42, precision=0)
                 use_cache = gr.Checkbox(label="Use KV Cache", value=True, info="Faster generation for long text.")
 
@@ -207,7 +215,7 @@ with gr.Blocks(title="GLMTTS Inference", theme=gr.themes.Soft()) as app:
     # Event Bindings
     generate_btn.click(
         fn=run_inference,
-        inputs=[prompt_text, prompt_audio, input_text, seed, sample_rate, use_cache],
+        inputs=[prompt_text, prompt_audio, input_text, seed, sample_rate, lang, use_cache],
         outputs=[output_audio]
     )
 

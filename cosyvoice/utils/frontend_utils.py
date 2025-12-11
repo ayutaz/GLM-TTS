@@ -20,6 +20,8 @@ import pronouncing
 
 # Regular expression constants
 CHINESE_CHAR_PATTERN = re.compile(r'[\u4e00-\u9fff]+')
+HIRAGANA_PATTERN = re.compile(r'[\u3040-\u309f]+')
+KATAKANA_PATTERN = re.compile(r'[\u30a0-\u30ff\uff65-\uff9f]+')
 PUNCTUATION_CHARS = r'。？！；：、.?!;:，,'
 PUNCTUATION_PATTERN = re.compile(fr'([{PUNCTUATION_CHARS}])')
 
@@ -41,6 +43,16 @@ def is_phoneme(item):
 def contains_chinese(text):
     """Check if the text contains Chinese characters."""
     return bool(CHINESE_CHAR_PATTERN.search(text))
+
+
+def contains_japanese(text):
+    """Check if the text contains Hiragana or Katakana (Japanese)."""
+    return bool(HIRAGANA_PATTERN.search(text) or KATAKANA_PATTERN.search(text))
+
+
+def is_japanese_char(char: str) -> bool:
+    """Return True if char is hiragana/katakana or prolonged sound mark."""
+    return bool(HIRAGANA_PATTERN.fullmatch(char) or KATAKANA_PATTERN.fullmatch(char) or char == 'ー')
 
 
 def replace_corner_mark(text):

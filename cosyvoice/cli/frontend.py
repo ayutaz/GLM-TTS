@@ -28,9 +28,11 @@ import torchaudio.compliance.kaldi as kaldi
 
 # Local imports
 from utils.glm_g2p import G2P_zh, process_one, is_chinese
+from utils.glm_g2p_ja import G2P_ja, process_one_ja, normalize_text_ja
 from utils.file_utils import load_wav
 from cosyvoice.utils.frontend_utils import (
-    contains_chinese, remove_bracket, replace_asterisk_with_multiply,
+    contains_chinese, contains_japanese, is_japanese_char,
+    remove_bracket, replace_asterisk_with_multiply,
     spell_out_number, tn_scientific_notation, split_hard,
     split_into_min_sentence, multi_line_process, PUNCTUATION_CHARS,
     emoji_norm, markdown_norm, normalize_punctuation, special_replace,
@@ -119,15 +121,21 @@ class SpeechTokenizer:
 class TextFrontEnd:
     """
     Text Frontend for handling Text Normalization (TN) and Grapheme-to-Phoneme (G2P).
-    Supports mixed Chinese and English input.
+    Supports mixed Chinese, English and Japanese input.
     """
-    def __init__(self, use_phoneme: bool = False):
+    def __init__(self, use_phoneme: bool = False, lang: str = "auto"):
         # Define constants
         self.PUNCTUATION_CHARS = PUNCTUATION_CHARS
         self.use_ttsfrd = use_ttsfrd
+        self.lang_preference = lang.lower() if lang else "auto"
 
-        if use_phoneme:
+        self.text_tokenizer = None
+        self.text_tokenizer_ja = None
+
+        if use_phoneme and self.lang_preference in ("zh", "auto"):
             self.text_tokenizer = G2P_zh()
+        if use_phoneme and self.lang_preference in ("ja", "auto"):
+            self.text_tokenizer_ja = G2P_ja()
 
         # Initialize TTS Frontend Engine
         if self.use_ttsfrd:
@@ -149,25 +157,32 @@ class TextFrontEnd:
             self.en_tn_model = EnNormalizer()
 
         self.use_phoneme = use_phoneme
+        self.able_list_zh = []
+        self.able_list_ja = []
+        self.replace_dict = {}
         if self.use_phoneme:
-            self.able_list = []
             script_path = os.path.abspath(__file__)
-            # Navigate to configs directory
             use_phoneme_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(script_path))), "configs")
-            able_path = os.path.join(use_phoneme_dir, "G2P_able_1word.json")
 
-            with open(able_path, 'r', encoding='utf-8') as f:
-                self.able_list = json.load(f)
+            able_path_zh = os.path.join(use_phoneme_dir, "G2P_able_1word.json")
+            if os.path.exists(able_path_zh):
+                with open(able_path_zh, 'r', encoding='utf-8') as f:
+                    self.able_list_zh = json.load(f)
+
+            able_path_ja = os.path.join(use_phoneme_dir, "G2P_able_1word_ja.json")
+            if os.path.exists(able_path_ja):
+                with open(able_path_ja, 'r', encoding='utf-8') as f:
+                    self.able_list_ja = json.load(f)
 
             replace_dict_path = os.path.join(use_phoneme_dir, "G2P_replace_dict.jsonl")
-            self.replace_dict = {}
-            with open(replace_dict_path, 'r', encoding='utf-8') as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    d = json.loads(line)
-                    self.replace_dict.update(d)
+            if os.path.exists(replace_dict_path):
+                with open(replace_dict_path, 'r', encoding='utf-8') as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        d = json.loads(line)
+                        self.replace_dict.update(d)
 
         self.inflect_parser = inflect.engine()
 
@@ -186,7 +201,9 @@ class TextFrontEnd:
         text = self._preprocess_text(text)
 
         # 2. Language-specific processing
-        if contains_chinese(text):
+        if self.lang_preference == 'ja' or (self.lang_preference == 'auto' and contains_japanese(text)):
+            text = self._normalize_japanese_text(text)
+        elif self.lang_preference == 'zh' or (self.lang_preference == 'auto' and contains_chinese(text)):
             text = self._normalize_chinese_text(text).lower()
         else:
             text = self._normalize_english_text(text)
@@ -227,6 +244,14 @@ class TextFrontEnd:
         text = special_replace(text)
 
         text = self.post_replace(text)
+        return text
+
+    def _normalize_japanese_text(self, text: str) -> str:
+        """Normalize Japanese text using pyopenjtalk-friendly rules."""
+        text = normalize_text_ja(text)
+        # Ensure sentence ends with punctuation for better prosody
+        text = normalize_punctuation(text, self.PUNCTUATION_CHARS)
+        text = ensure_proper_ending(text)
         return text
 
     def pre_replace(self, sentence: str) -> str:
@@ -354,30 +379,36 @@ class TextFrontEnd:
         res = [''.join(units) for units in sentence_x_units]
         return res
 
-    def _split_mixed_text(self, text: str) -> List[Tuple[str, bool]]:
+    def _split_mixed_text(self, text: str) -> List[Tuple[str, str]]:
         """
-        Split text into chunks of (content, is_chinese_flag).
-        Ensures that consecutive Chinese characters are kept together for G2P context.
+        Split text into chunks of (content, script_flag).
+        script_flag in {'zh','jp','other'} ensures correct G2P backend.
         """
         if not text:
             return []
 
+        def _script(ch: str) -> str:
+            if is_japanese_char(ch):
+                return 'jp'
+            if is_chinese(ch):
+                return 'zh'
+            return 'other'
+
         result = []
         current_chunk = ""
-        # Initialize state
-        is_current_chinese = is_chinese(text[0])
+        current_script = _script(text[0])
 
         for char in text:
-            char_is_zh = is_chinese(char)
-            if char_is_zh == is_current_chinese:
+            s = _script(char)
+            if s == current_script:
                 current_chunk += char
             else:
-                result.append((current_chunk, is_current_chinese))
+                result.append((current_chunk, current_script))
                 current_chunk = char
-                is_current_chinese = char_is_zh
+                current_script = s
 
         if current_chunk:
-            result.append((current_chunk, is_current_chinese))
+            result.append((current_chunk, current_script))
 
         return result
 
@@ -432,12 +463,14 @@ class TextFrontEnd:
                 res.append(f"<|{p_upper}|>")
         return "".join(res)
 
-    def _align_and_replace(self, text_chunk: str, phoneme_list: list) -> str:
+    def _align_and_replace(self, text_chunk: str, phoneme_list: list, able_list=None) -> str:
         """
         Alignment algorithm:
         Input: text_chunk="你好吗？", phoneme_list=['n', '|', 'i', '-', 'h', '|', 'ao', '-', 'm', '|', 'a', '？']
         Output: Decide whether to keep the character or replace with phonemes based on able_list.
         """
+        if able_list is None:
+            able_list = []
         result = []
         ph_idx = 0
         total_ph = len(phoneme_list)
@@ -475,7 +508,7 @@ class TextFrontEnd:
 
             # Decision: Replace or Keep
             # If character is NOT in whitelist -> Replace with phoneme tokens
-            if char not in self.able_list:
+            if char not in able_list:
                 # Only replace if phonemes were actually collected
                 if current_char_phones:
                     result.append(self._format_phonemes(current_char_phones))
@@ -489,40 +522,37 @@ class TextFrontEnd:
 
     def g2p_infer(self, text: str) -> str:
         """
-        G2P Inference Pipeline:
-        1. Apply dictionary replacements.
-        2. Split remaining text into [Chinese_Block, Non_Chinese_Block, ...].
-        3. For Chinese blocks: Perform G2P (ensuring polyphone accuracy), align, and selectively replace.
-        4. For Non-Chinese blocks: Keep as is.
+        G2P Inference Pipeline with multi-language support.
         """
-        # 1. Dictionary replacement
         pre_segments = self._tokenize_by_replace_dict(text)
         final_output = []
 
         for content, is_replaced in pre_segments:
             if is_replaced:
-                # Content replaced by dictionary, keep as is
                 final_output.append(content)
                 continue
 
-            # 2. Split into Chinese / Non-Chinese chunks
             chunks = self._split_mixed_text(content)
 
-            for chunk_text, is_zh in chunks:
-                if not is_zh:
-                    # Non-Chinese (English, Numbers), keep as is
-                    final_output.append(chunk_text)
-                else:
-                    # Chinese block: Feed entire block to G2P for accurate context
-                    # process_one returns flat list: ['n', '|', 'i', '-', 'h', '|', 'ao']
+            for chunk_text, script in chunks:
+                if script == 'zh' and self.text_tokenizer:
                     try:
                         full_phonemes = process_one(chunk_text, self.text_tokenizer)
-                        # Alignment and replacement logic
-                        aligned_text = self._align_and_replace(chunk_text, full_phonemes)
+                        aligned_text = self._align_and_replace(chunk_text, full_phonemes, self.able_list_zh)
                         final_output.append(aligned_text)
                     except Exception as e:
-                        print(f"G2P Error for chunk {chunk_text}: {e}")
-                        final_output.append(chunk_text)  # Fallback
+                        print(f"G2P Error (ZH) for chunk {chunk_text}: {e}")
+                        final_output.append(chunk_text)
+                elif script == 'jp' and self.text_tokenizer_ja:
+                    try:
+                        full_phonemes = process_one_ja(chunk_text, self.text_tokenizer_ja)
+                        aligned_text = self._align_and_replace(chunk_text, full_phonemes, self.able_list_ja)
+                        final_output.append(aligned_text)
+                    except Exception as e:
+                        print(f"G2P Error (JA) for chunk {chunk_text}: {e}")
+                        final_output.append(chunk_text)
+                else:
+                    final_output.append(chunk_text)
 
         return "".join(final_output)
 
@@ -535,14 +565,17 @@ class TextFrontEnd:
             prob (float): Probability to trigger the replacement process (0.0 to 1.0).
             max_ratio (float): Maximum ratio of characters to replace if triggered.
         """
+        if self.text_tokenizer is None:
+            return text
         # 1. Convert text to list
         text_list = list(text)
         phoneme_list = []
         candidate_indices = []  # Record indices that CAN be replaced (Chinese chars)
 
         # 2. Pre-calculate phonemes for all candidates
+        able_list = self.able_list_zh
         for i, content in enumerate(text_list):
-            if content in self.able_list:
+            if content in able_list:
                 try:
                     phones = process_one(content, self.text_tokenizer)
                     # Formatting: ['sh', '|', 'ang'] -> <|SH|><|ANG|>
