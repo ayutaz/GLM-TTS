@@ -114,6 +114,14 @@ GLM-TTS adopts a two-stage design: in the first stage, a large language model (L
 - **Install**: `uv pip install -r requirements.txt`（unidic ダウンロードで数百 MB かかります）。
 - **Command example**: `python glmtts_inference.py --lang ja --use_phoneme --data your_ja_jsonl`.
 
+#### 日本語モデル学習の目安
+
+- **軽量適応（LoRA/SFT 部分学習）**: 10–30 時間のクリーン日本語音声。GPU は A100 80GB×1 なら 1–2 日、40GB なら 2–3 日、RTX 4090 でも勾配CP/8bit最適化で 3–4 日。
+- **本格日本語化（全量 SFT）**: 200–500 時間の多話者・多スタイル。A100 80GB×4–8 で 3–7 日（1枚運用なら 2–3 週間規模）。
+- **RL/GRPO で韻律調整**: 2–5k 文のスコア付きデータで 1–2 日（A100 80GB×2–4）。
+- **最低限ライン**: 5–10 時間 + LoRA でも「カタコト脱出」は可能だが、イントネーションは単調になりがちなので 20 時間以上を推奨。
+- **注意**: 32kHz で運用する場合は学習データも 32kHz に揃えるか一貫してリサンプリング。英数字・記号・カタカナ語を十分含め、BPE が `<|PH|>` を日本語でも安定使用できるようにする。
+
 ### Fine-grained Pronunciation Control (Phoneme-in)
 
 For scenarios demanding high pronunciation accuracy, such as educational assessments and audiobooks, GLM-TTS introduces the **Phoneme-in** mechanism to address automatic pronunciation ambiguity in polyphones (e.g., "行" which can be read as *xíng* or *háng*) and rare characters. This mechanism supports **"Hybrid Phoneme + Text"** input, enabling precise, targeted control over specific vocabulary pronunciation.
