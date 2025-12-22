@@ -1,0 +1,38 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Model weights (mount as volume instead)
+ckpt/
+
+# Output files
+outputs/
+*.wav
+*.mp3
+
+# Git
+.git/
+.gitignore
+
+# IDE
+.vscode/
+.idea/
+
+# Documentation (exclude from build)
+docs/
+*.md
+!README.md
+
+# Misc
+.DS_Store
+Thumbs.db
+
+# Claude
+.claude/

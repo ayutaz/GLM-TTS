@@ -57,6 +57,32 @@ git clone https://github.com/omine-me/LaughterSegmentation
 # Download wavlm_large_finetune.pth and place it in grpo/ckpt directory
 ```
 
+### Docker Setup (Windows)
+
+WeTextProcessing requires Linux. For Windows users, Docker is required.
+
+```bash
+# 1. Ensure Docker Desktop with WSL2 backend is installed
+# 2. Verify GPU support
+docker run --rm --gpus all nvidia/cuda:12.4.0-base-ubuntu22.04 nvidia-smi
+
+# 3. Download models
+mkdir -p ckpt
+pip install huggingface-hub
+huggingface-cli download zai-org/GLM-TTS --local-dir ckpt
+
+# 4. Build Docker image
+docker compose build
+
+# 5. Run Web UI (http://localhost:7860)
+docker compose up glm-tts
+
+# 6. Run CLI inference
+docker compose --profile cli run --rm glm-tts-cli
+```
+
+For detailed setup instructions, see [docs/ENVIRONMENT_SETUP.md](docs/ENVIRONMENT_SETUP.md).
+
 ### Download Pre-trained Models
 
 We support downloading the complete model weights (including Tokenizer, LLM, Flow, Vocoder, and Frontend) from HuggingFace or ModelScope.

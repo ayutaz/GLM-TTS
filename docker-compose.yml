@@ -1,0 +1,67 @@
+services:
+  glm-tts:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: glm-tts:latest
+    container_name: glm-tts
+
+    # GPU support
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+    # Port mappings
+    ports:
+      - "7860:7860"  # Gradio Web UI
+
+    # Volume mounts
+    volumes:
+      - ./ckpt:/app/ckpt          # Model weights (persistent)
+      - ./examples:/app/examples  # Example data
+      - ./outputs:/app/outputs    # Output audio files
+
+    # Environment variables
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+      - GRADIO_SERVER_NAME=0.0.0.0
+      - GRADIO_SERVER_PORT=7860
+
+    # Keep container running for interactive use
+    stdin_open: true
+    tty: true
+
+    # Restart policy
+    restart: unless-stopped
+
+  # CLI inference service (optional)
+  glm-tts-cli:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: glm-tts:latest
+    container_name: glm-tts-cli
+    profiles:
+      - cli  # Only start with: docker compose --profile cli run glm-tts-cli
+
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+    volumes:
+      - ./ckpt:/app/ckpt
+      - ./examples:/app/examples
+      - ./outputs:/app/outputs
+
+    environment:
+      - CUDA_VISIBLE_DEVICES=0
+
+    command: ["python", "glmtts_inference.py", "--data=example_zh", "--exp_name=_test", "--use_cache"]
